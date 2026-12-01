@@ -1,0 +1,131 @@
+flowchart TB
+    %% Activity-діаграма з доріжками (swimlanes) для прецеденту UC1_1: "Забронювати стіл (до 3 столів)"
+    %% Покриває US1.1, REQ1-REQ4 (Lab2) та Сценарії 1-4 (Lab3)
+
+    subgraph Lane1 ["Client / Admin (ClientApp)"]
+        direction TB
+        Start(("● Початок"))
+        A1("Ввести параметри бронювання:<br/>дата, час, guests_count,<br/>ручний вибір або автопідбір")
+        A_ErrLimit("Відобразити помилку REQ3:<br/>дозволено від 1 до 3 столів")
+        D_EditLimit{"Змінити<br/>параметри?"}
+        A_NoSlots("Показати повідомлення:<br/>вільних місць на дату немає")
+        D_ChangeDate{"Змінити дату<br/>та повторити?"}
+        A_ShowAlt("Показати альтернативні<br/>столи або час (REQ2)")
+        D_AcceptAlt{"Погоджується<br/>на альтернативу?"}
+        A_UpdParams("Оновити обрані параметри<br/>столів або часу")
+        A_ShowTables("Відобразити знайдені /<br/>обрані столи")
+        M_Confirm{"merge"}
+        D_Confirm{"Підтвердити<br/>бронювання?"}
+        A_Conflict("Показати повідомлення<br/>про конфлікт бронювання")
+        D_RetryConflict{"Обрати інші<br/>столи?"}
+        A_ShowSuccess("Відобразити екран<br/>підтвердженого бронювання")
+    end
+
+    subgraph Lane2 ["ReservationService (Бекенд + RESERVATION / TABLE)"]
+        direction TB
+        D1{"1 ≤ кількість столів ≤ 3?<br/>(вручну або за guests_count)"}
+        D2{"Обрано конкретний<br/>стіл або столи за id?"}
+        A_CheckManual("Перевірити обрані столи:<br/>інтервал у RESERVATION,<br/>статус FREE у TABLE")
+        A_CheckAuto("Автоматичний пошук столів:<br/>інтервал у RESERVATION,<br/>статус FREE у TABLE")
+        M_Avail{"merge"}
+        D3{"Є вільні столи<br/>зі статусом FREE?"}
+        A_FindAlt("Пошук альтернативних<br/>столів або часу (REQ2)")
+        D_HasAlt{"Знайдено альтернативи<br/>на обрану дату?"}
+        A_TxStart("Транзакція SERIALIZABLE:<br/>повторна перевірка доступності")
+        D_StillFree{"Столи все ще<br/>вільні?"}
+        A_SaveDB("Запис у RESERVATION (CONFIRMED, reserv_id)<br/>та оновлення TABLE (RESERVED, REQ4)<br/>Фіксація транзакції")
+        Fork["▬▬▬ FORK ▬▬▬"]
+        A_ReturnUI("Повернути<br/>reservationConfirmed(reserv_details)")
+        SendSig[/"Send Signal:<br/>sendConfirmation(client_id, reserv_details)"/]
+        AcceptEvent{{"Accept Event + Timer (5 с):<br/>Очікування confirmationSent"}}
+        D_ConfRecv{"Отримано<br/>confirmationSent?"}
+        A_Retry("Зафіксувати помилку в журналі<br/>та додати сповіщення в чергу retry<br/>(бронювання в БД збережено)")
+        M_Notify{"merge"}
+        Join["▬▬▬ JOIN ▬▬▬"]
+    end
+
+    subgraph Lane3 ["NotificationService (Зовнішній сервіс)"]
+        direction TB
+        A_Notify("Прийняти сигнал та доставити<br/>Push / SMS клієнту<br/>з деталями візиту")
+    end
+
+    EndNode(("◎ Кінець"))
+
+    %% 1. Подання запиту та перевірка ліміту (REQ3)
+    Start --> A1
+    A1 -->|"Запит на бронювання"| D1
+    D1 -->|"Ні (помилка REQ3)"| A_ErrLimit
+    A_ErrLimit --> D_EditLimit
+    D_EditLimit -->|"Так"| A1
+    D_EditLimit -->|"Ні"| EndNode
+
+    %% 2. Ручний або автоматичний підбір столів (REQ1)
+    D1 -->|"Так"| D2
+    D2 -->|"Так (ручний вибір)"| A_CheckManual
+    D2 -->|"Ні (автопідбір)"| A_CheckAuto
+    A_CheckManual --> M_Avail
+    A_CheckAuto --> M_Avail
+    M_Avail --> D3
+
+    %% 3. Наявність вільних столів та пошук альтернатив (REQ2)
+    D3 -->|"Так"| A_ShowTables
+    A_ShowTables --> M_Confirm
+    D3 -->|"Ні"| A_FindAlt
+    A_FindAlt --> D_HasAlt
+    D_HasAlt -->|"Ні (noSlotsOnDate)"| A_NoSlots
+    A_NoSlots --> D_ChangeDate
+    D_ChangeDate -->|"Так"| A1
+    D_ChangeDate -->|"Ні"| EndNode
+    D_HasAlt -->|"Так (noTablesAvailable)"| A_ShowAlt
+    A_ShowAlt --> D_AcceptAlt
+    D_AcceptAlt -->|"Так"| A_UpdParams
+    A_UpdParams --> M_Confirm
+    D_AcceptAlt -->|"Ні"| EndNode
+
+    %% 4. Підтвердження та транзакція SERIALIZABLE до fork (REQ4)
+    M_Confirm --> D_Confirm
+    D_Confirm -->|"Ні"| EndNode
+    D_Confirm -->|"Так (підтвердження)"| A_TxStart
+    A_TxStart --> D_StillFree
+    D_StillFree -->|"Ні (tableConflictError)"| A_Conflict
+    A_Conflict --> D_RetryConflict
+    D_RetryConflict -->|"Так"| A1
+    D_RetryConflict -->|"Ні"| EndNode
+    D_StillFree -->|"Так"| A_SaveDB
+
+    %% 5. Паралельне виконання (fork / join) і надсилання сигналу
+    A_SaveDB --> Fork
+
+    %% branch 1: відповідь в інтерфейс ClientApp
+    Fork -->|"branch 1"| A_ReturnUI
+    A_ReturnUI -->|"reservationConfirmed"| A_ShowSuccess
+    A_ShowSuccess --> Join
+
+    %% branch 2: зовнішнє сповіщення з таймаутом 5 с і retry
+    Fork -->|"branch 2"| SendSig
+    SendSig -.->|"Повідомлення: sendConfirmation"| A_Notify
+    SendSig --> AcceptEvent
+    A_Notify -.->|"Повідомлення: confirmationSent (при успіху)"| AcceptEvent
+    AcceptEvent --> D_ConfRecv
+    D_ConfRecv -->|"Так"| M_Notify
+    D_ConfRecv -->|"Ні (таймаут / збій)"| A_Retry
+    A_Retry --> M_Notify
+    M_Notify --> Join
+
+    %% 6. Синхронізація та завершення
+    Join --> EndNode
+
+    %% Стилізація UML-елементів
+    classDef startEnd fill:#1f2937,stroke:#111827,stroke-width:2px,color:#ffffff;
+    classDef forkJoin fill:#111827,stroke:#111827,stroke-width:2px,color:#ffffff;
+    classDef signal fill:#fef3c7,stroke:#d97706,stroke-width:2px,color:#1f2937;
+    classDef mergeNode fill:#f3f4f6,stroke:#6b7280,stroke-width:1px,color:#374151;
+    classDef errorNode fill:#fee2e2,stroke:#dc2626,stroke-width:1.5px,color:#7f1d1d;
+    classDef txNode fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#1e3a8a;
+
+    class Start,EndNode startEnd;
+    class Fork,Join forkJoin;
+    class SendSig,AcceptEvent signal;
+    class M_Avail,M_Confirm,M_Notify mergeNode;
+    class A_ErrLimit,A_NoSlots,A_Conflict,A_Retry errorNode;
+    class A_TxStart,A_SaveDB txNode;
