@@ -1,0 +1,1 @@
+![PlantUML Diagram](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/cyjiky/TableFlow/docs_5/Labs/Lab5/models/tableflow_architecture_component.puml)

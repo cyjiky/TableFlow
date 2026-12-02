@@ -1,0 +1,20 @@
+name: Generate PlantUML Diagrams
+
+on:
+  push:
+    paths:
+      - '**.puml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate SVG diagrams
+        uses: grassedge/generate-plantuml-action@v1.5
+        with:
+          path: Labs/Lab5/models
+          message: "Auto-generate PlantUML diagram"
+          output_format: svg
