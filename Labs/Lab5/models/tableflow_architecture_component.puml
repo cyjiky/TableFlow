@@ -1,0 +1,247 @@
+@startuml TableFlow_Component_Diagram
+title TableFlow — UML Component Diagram (Архітектура системи)
+
+top to bottom direction
+
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam nodesep 30
+skinparam ranksep 45
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+
+skinparam rectangle {
+    BorderColor #1E3A5F
+    BorderThickness 2
+    BackgroundColor #FAFCFF
+}
+
+skinparam package {
+    BorderColor #5B7FA6
+    BackgroundColor #FFFFFF
+    FontStyle bold
+}
+
+skinparam component {
+    BorderColor #2B579A
+    BackgroundColor #EEF5FF
+}
+
+skinparam component<<external>> {
+    BorderColor #8B4513
+    BackgroundColor #FFF4E6
+}
+
+skinparam database {
+    BorderColor #2E7D32
+    BackgroundColor #EDF7ED
+}
+
+skinparam interface {
+    BorderColor #37474F
+    BackgroundColor #ECEFF1
+}
+
+' =============================================================================
+' Зовнішні актори (поза межею системи)
+' =============================================================================
+together {
+    actor "Client" as ActClient
+    actor "Guest" as ActGuest
+    actor "Admin" as ActAdmin
+    actor "Waiter" as ActWaiter
+    actor "Chef" as ActChef
+}
+
+' =============================================================================
+' Межа системи (System Boundary)
+' =============================================================================
+rectangle "TableFlow System (System Boundary)" as SystemBoundary {
+
+    package "UI / Presentation Layer" as UILayer {
+        component "Client & Guest App\n(iOS, Android, Web)\n[Booking, Orders, Takeaway, Pay]" as ClientApp
+        component "Staff & Kitchen Apps\n(Admin Panel, Waiter POS, KDS)\n[Hall Map, POS, Queue, Stop-list]" as StaffApp
+    }
+
+    package "API / Backend Layer" as APILayer {
+        interface "IRESTAPI" as IRESTAPI
+        interface "IWebSocketEvents" as IWebSocketEvents
+
+        component "FastAPI Backend\n(API + Audit Logger)\n[Routing, WebSocket, HTTP 429]" as FastAPI
+
+        IRESTAPI -down- FastAPI
+        IWebSocketEvents -down- FastAPI
+    }
+
+    package "Business Logic Services" as ServiceLayer {
+        interface "IAuthService" as IAuthService
+        interface "IReservationService" as IReservationService
+        interface "IOrderService" as IOrderService
+        interface "IPaymentService" as IPaymentService
+        interface "IKitchenService" as IKitchenService
+        interface "INotificationDispatcher" as INotificationDispatcher
+
+        component "AuthService\n[OAuth 2.0, bcrypt, JWT, Roles]" as AuthService
+        component "ReservationService\n[Bookings, Hall Map, SERIALIZABLE]" as ReservationService
+        component "OrderService\n[DINE_IN, Pre-order, Takeaway]" as OrderService
+        component "PaymentService\n[Card/POS, Cash, Certificates]" as PaymentService
+        component "KitchenService\n[Queue, Stop-list, Stats]" as KitchenService
+        component "NotificationDispatcher\n[Push/SMS, Retry 5 s, REQ8 Timer]" as NotificationDispatcher
+
+        IAuthService -down- AuthService
+        IReservationService -down- ReservationService
+        IOrderService -down- OrderService
+        IPaymentService -down- PaymentService
+        IKitchenService -down- KitchenService
+        INotificationDispatcher -down- NotificationDispatcher
+    }
+
+    package "Data Access Layer" as DataAccessLayer {
+        interface "IUserRepo" as IUserRepo
+        interface "IReservationRepo" as IReservationRepo
+        interface "ITableRepo" as ITableRepo
+        interface "IOrderRepo" as IOrderRepo
+        interface "IMenuRepo" as IMenuRepo
+        interface "IAuditLogRepo" as IAuditLogRepo
+
+        component "Data Access (ORM)\n[USERS, ROLES, TABLE, RESERVATION,\nORDER, MENU_ITEM, MENU_ORDER, AuditLog]" as ORM
+
+        IUserRepo -down- ORM
+        IReservationRepo -down- ORM
+        ITableRepo -down- ORM
+        IOrderRepo -down- ORM
+        IMenuRepo -down- ORM
+        IAuditLogRepo -down- ORM
+    }
+
+    package "Data & Event Storage" as StorageLayer {
+        interface "ISQLDatabase" as ISQLDatabase
+        interface "IRetryQueue" as IRetryQueue
+        interface "IEventPublisher" as IEventPublisher
+        interface "IEventSubscriber" as IEventSubscriber
+        interface "ICacheAndSessions" as ICacheAndSessions
+
+        database "PostgreSQL 16\n[ACID, SERIALIZABLE,\nDomain Tables + Audit Log]" as PostgreSQL
+        database "Redis 7\n[Pub/Sub, Retry Queue,\nCache & Sessions (HTTP 429)]" as Redis
+
+        ISQLDatabase -down- PostgreSQL
+        IRetryQueue -down- Redis
+        IEventPublisher -down- Redis
+        IEventSubscriber -down- Redis
+        ICacheAndSessions -down- Redis
+    }
+}
+
+' =============================================================================
+' Зовнішні сервіси (поза межею системи)
+' =============================================================================
+package "External Integrations" as ExternalLayer {
+    interface "IOAuthProvider" as IOAuthProvider
+    interface "IPaymentGateway" as IPaymentGateway
+    interface "INotificationAPI" as INotificationAPI
+
+    component "OAuth 2.0 Identity Provider" as OAuthExt <<external>>
+    component "Payment Gateway\n(Apple Pay / Google Pay / POS)\n[TLS 1.3 / PCI DSS]" as PaymentExt <<external>>
+    component "NotificationService\n(Push / SMS Gateway)" as NotificationExt <<external>>
+
+    IOAuthProvider -down- OAuthExt
+    IPaymentGateway -down- PaymentExt
+    INotificationAPI -down- NotificationExt
+}
+
+' =============================================================================
+' Взаємодія акторів із UI
+' =============================================================================
+ActClient --> ClientApp
+ActGuest --> ClientApp : Takeaway (no auth)
+ActAdmin --> StaffApp
+ActWaiter --> StaffApp
+ActChef --> StaffApp
+
+' =============================================================================
+' Залежності UI -> FastAPI Backend
+' =============================================================================
+ClientApp ..> IRESTAPI
+ClientApp ..> IWebSocketEvents
+StaffApp ..> IRESTAPI
+StaffApp ..> IWebSocketEvents
+
+' =============================================================================
+' Залежності FastAPI Backend -> Сервіси, Redis, ORM (Audit Logger)
+' =============================================================================
+FastAPI ..> IAuthService
+FastAPI ..> IReservationService
+FastAPI ..> IOrderService
+FastAPI ..> IPaymentService
+FastAPI ..> IKitchenService
+FastAPI ..> IEventSubscriber : WebSocket subscribe
+FastAPI ..> ICacheAndSessions : cache & HTTP 429
+FastAPI ..> IAuditLogRepo : Audit Logger
+
+' =============================================================================
+' Залежності AuthService
+' =============================================================================
+AuthService ..> IUserRepo : bcrypt & roles
+AuthService ..> ICacheAndSessions : sessions & JWT
+AuthService ..> IOAuthProvider : token verify
+
+' =============================================================================
+' Залежності ReservationService
+' =============================================================================
+ReservationService ..> IReservationRepo : SERIALIZABLE
+ReservationService ..> ITableRepo
+ReservationService ..> INotificationDispatcher : confirm / cancel
+ReservationService ..> IEventPublisher : hall map updates
+
+' =============================================================================
+' Залежності OrderService
+' =============================================================================
+OrderService ..> IOrderRepo
+OrderService ..> IMenuRepo
+OrderService ..> IReservationRepo : Pre-order
+OrderService ..> ITableRepo
+OrderService ..> IEventPublisher : order events
+
+' =============================================================================
+' Залежності PaymentService
+' =============================================================================
+PaymentService ..> IOrderRepo : COMPLETED
+PaymentService ..> ITableRepo : FREE
+PaymentService ..> IEventPublisher : hall map updates
+PaymentService ..> IPaymentGateway : TLS 1.3 / PCI DSS
+
+' =============================================================================
+' Залежності KitchenService
+' =============================================================================
+KitchenService ..> IOrderRepo
+KitchenService ..> IMenuRepo : stop-list
+KitchenService ..> INotificationDispatcher : REQ24 ready
+KitchenService ..> IEventPublisher : order status
+
+' =============================================================================
+' Залежності NotificationDispatcher
+' =============================================================================
+NotificationDispatcher ..> IRetryQueue : retry queue (5 s)
+NotificationDispatcher ..> IReservationRepo : REQ8 timer
+NotificationDispatcher ..> ITableRepo : REQ8
+NotificationDispatcher ..> IUserRepo : contacts
+NotificationDispatcher ..> INotificationAPI : Push / SMS
+
+' =============================================================================
+' Залежності Data Access (ORM) -> PostgreSQL
+' =============================================================================
+ORM ..> ISQLDatabase : CRUD & SERIALIZABLE
+
+' =============================================================================
+' Легенда
+' =============================================================================
+legend right
+  |= Позначення |= Значення |
+  | — O | Provided-інтерфейс (компонент реалізує контракт) |
+  | ..> O | Required-інтерфейс (залежність використання) |
+  | Рамка TableFlow System | Чітка межа системи (System Boundary) |
+  | <<external>> | Зовнішній сервіс поза межею системи |
+endlegend
+
+@enduml

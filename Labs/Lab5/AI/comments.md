@@ -3,7 +3,7 @@
 **Автор аналізу:** AI Assistant  
 **Проєкт:** TableFlow — система управління посадкою гостей, замовленнями та взаємодією залу і кухні  
 **Лабораторна робота 5:** «Архітектура (UML Component Diagram)»  
-**Дата аудиту:** 02.12.2026 (Ітерація 3 — фінальна перевірка `spec.md` та `README.md`, додавання посилань на артефакти, Readiness Gate перед створенням PlantUML-діаграми)
+**Дата аудиту:** 02.12.2026 (Ітерація 4 — створення UML Component Diagram у синтаксисі PlantUML у `Labs/Lab5/models/` та верифікація графу моделі)
 
 ---
 
@@ -17,6 +17,8 @@
   > _«проверь ещё раз и напиши о найденных проблемах или несоответствиях. Предложи альтернативу. добавь всё в AI/»_
 - **Ітерація 3:**
   > _«Проверь ещё раз и напиши в конце spec ссылки на артефакты. Также проверь README. Напиши все в AI/»_
+- **Ітерація 4:**
+  > _«Создай по Labs/Lab5/spec UML Component Diagram (PlantUML component). Напиши все в AI/»_
 
 ### 1.2. Контекст і правила перевірки (`DoD §1`)
 
@@ -411,3 +413,49 @@
 
 > **Робота повністю готова до створення UML Component Diagram у `Labs/Lab5/models/`!**  
 > Усі вимоги [`Labs/Lab5/task.md`](../task.md) щодо специфікації, меж системи, інтерфейсів, залежностей та наскрізного трасування виконано. Граф інтерфейсів узгоджений **1-до-1** без жодного висячого інтерфейсу чи циклу залежностей (чистий DAG). Обраний синтаксис — **`PlantUML component`** (після створення `.puml` необхідно згенерувати рендер `.svg` або `.png` у `Labs/Lab5/models/`).
+
+---
+
+## 9. Ітерація 4: Створення UML Component Diagram (`PlantUML component`) у `Labs/Lab5/models/`
+
+За фіналізованою специфікацією [`Labs/Lab5/spec.md`](../spec.md) створено декларативну компонентну діаграму у синтаксисі **PlantUML (`componentStyle uml2`)**:
+
+- **Файл моделі:** [`Labs/Lab5/models/tableflow_architecture_component.puml`](../models/tableflow_architecture_component.puml)
+
+### 9.1. Структура побудованої моделі
+
+1. **Чітка межа системи (`System Boundary`):**
+   - **Поза межею (зверху):** 5 людських акторів — `Client`, `Guest` (`Takeaway (no auth)`), `Admin`, `Waiter`, `Chef`.
+   - **Усередині рамки `TableFlow System (System Boundary)` (5 архітектурних шарів):**
+     - `UI / Presentation Layer`: `Client & Guest App (iOS, Android, Web)`, `Staff & Kitchen Apps (Admin Panel, Waiter POS, KDS)`.
+     - `API / Backend Layer`: `FastAPI Backend (API + Audit Logger)` (`IRESTAPI`, `IWebSocketEvents`).
+     - `Business Logic Services`: `AuthService`, `ReservationService`, `OrderService`, `PaymentService`, `KitchenService`, `NotificationDispatcher` (6 компонентів і 6 `provided`-інтерфейсів).
+     - `Data Access Layer`: `Data Access (ORM)` (6 репозиторіїв: `IUserRepo`, `IReservationRepo`, `ITableRepo`, `IOrderRepo`, `IMenuRepo`, `IAuditLogRepo`).
+     - `Data & Event Storage`: `PostgreSQL 16` (`ISQLDatabase`) та `Redis 7` (`IRetryQueue`, `IEventPublisher`, `IEventSubscriber`, `ICacheAndSessions`).
+   - **Поза межею (знизу — `External Integrations`, стереотип `<<external>>`):** `OAuth 2.0 Identity Provider` (`IOAuthProvider`), `Payment Gateway` (`IPaymentGateway`), `NotificationService` (`INotificationAPI`).
+2. **Нотація UML 2.5:**
+   - Увімкнено `skinparam componentStyle uml2` (стандартні піктограми компонентів UML 2.5);
+   - `Provided`-інтерфейси відображено суцільним зв'язком із вузлом `interface` (lollipop);
+   - `Required`-інтерфейси відображено пунктирною стрілкою залежності використання `..>`;
+   - Додано легенду (`legend right`) із розшифруванням позначень.
+
+### 9.2. Автоматизований аудит графу моделі
+
+Виконано програмну перевірку згенерованого файлу [`tableflow_architecture_component.puml`](../models/tableflow_architecture_component.puml) проти [`Labs/Lab5/spec.md`](../spec.md):
+
+| Показник перевірки | Результат |
+| :--- | :--- |
+| Баланс блоків `{ ... }` та тегів `@startuml` / `@enduml` | **Пройдено** |
+| Усі аліаси в зв'язках оголошені | **Пройдено** (49 оголошених елементів) |
+| `Provided`-інтерфейсів | **22 / 22** (100% збіг із `spec.md`, без дублікатів) |
+| `Required`-залежностей компонентів | **38 / 38** (100% точний збіг із §4 `spec.md`) |
+| Взаємодії зовнішніх акторів із UI | **5 / 5** (`Client`, `Guest`, `Admin`, `Waiter`, `Chef`) |
+| Невикористаних («висячих») інтерфейсів | **0** |
+| Циклічних залежностей (перевірка DAG) | **0** |
+
+### 9.3. Фінальні кроки для автора (рендер і захист)
+
+1. **Згенерувати рендер (`.svg` або `.png`) у `Labs/Lab5/models/`:** локально в CLI не встановлено `plantuml` та `graphviz (dot)`, тому рендер можна експортувати за 10 секунд через розширення **PlantUML у VS Code** (`Alt+D` → *Export Current Diagram* → `svg`/`png`) або через офіційний [PlantUML Web Server](https://www.plantuml.com/plantuml/uml/) і зберегти поруч як `Labs/Lab5/models/tableflow_architecture_component.svg` (або `.png`).
+2. За бажанням додати посилання на `.puml` та рендер у [`Labs/Lab5/README.md`](../README.md#L19) і [`Labs/Lab5/spec.md`](../spec.md#L107).
+3. Перед публікацією на GitHub вирішити, чи прибирати `Labs/Lab5/task.md`.
+4. Підготувати `DEFENSE.md` окремо поза GitHub (акценти для захисту наведено в п. 8.3 вище).
